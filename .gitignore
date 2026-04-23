@@ -1,13 +1,65 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
+# Python
 
-# Virtual environments
-.venv
+**pycache**/
+*.py[cod]
+*$py.class
 
+# Virtual environments (uv, venv, etc.)
+
+.venv/
+venv/
+env/
+ENV/
+
+# uv specific (if used)
+
+.uv/
+
+# Django stuff
+
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Media & static (optional depending on setup)
+
+media/
+staticfiles/
+
+# Environment variables
 
 .env
+.env.*
+
+# IDEs
+
+.vscode/
+.idea/
+
+# OS files
+
+.DS_Store
+Thumbs.db
+
+# Testing / coverage
+
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Migrations (optional — usually keep them)
+
+# */migrations/
+
+# !*/migrations/**init**.py
+
+# Build / packaging
+
+build/
+dist/
+*.egg-info/
+
+# Node (if frontend included)
+
+node_modules/

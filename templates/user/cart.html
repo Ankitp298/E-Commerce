@@ -1,0 +1,166 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block content %}
+
+<h2 class="mb-4">Your Cart</h2>
+
+<div id="cart-loader" class="text-center py-4">
+    <div class="spinner-border"></div>
+</div>
+
+<div id="cart-container" class="d-none">
+
+    <div id="cart-items"></div>
+
+    <div class="card p-3 mt-3">
+        <div class="d-flex justify-content-between">
+            <strong>Total:</strong>
+            <strong>₹<span id="cart-total">0</span></strong>
+        </div>
+    </div>
+
+</div>
+
+<div id="cart-empty" class="text-center d-none">
+    <p>Your cart is empty 🛒</p>
+</div>
+
+<script>
+$(document).ready(function () {
+
+    if (!getToken()) {
+        window.location.href = "/login/";
+        return;
+    }
+
+    function loadCart() {
+        $("#cart-loader").show();
+        $("#cart-container").addClass("d-none");
+
+        apiGet("/cart/", function (data) {
+
+            $("#cart-loader").hide();
+
+            if (!data.items || data.items.length === 0) {
+                $("#cart-empty").removeClass("d-none");
+                return;
+            }
+
+            $("#cart-container").removeClass("d-none");
+
+            renderCart(data.items);
+
+        });
+    }
+
+    function renderCart(items) {
+
+        let total = 0;
+        const $container = $("#cart-items").empty();
+
+        items.forEach(item => {
+
+            const subtotal = item.subtotal;
+            total += subtotal;
+
+            const $row = $(`
+            <div class="card mb-3 p-3 d-flex flex-row justify-content-between align-items-center">
+
+                <div>
+                    <strong>${item.product.name}</strong><br>
+                    ₹${item.product.price}
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+
+                    <button class="btn btn-sm btn-outline-dark qty-minus">−</button>
+
+                    <span class="qty">${item.quantity}</span>
+
+                    <button class="btn btn-sm btn-outline-dark qty-plus">+</button>
+
+                </div>
+
+                <div>
+                    ₹${subtotal}
+                </div>
+
+                <button class="btn btn-sm btn-outline-danger remove-item">Remove</button>
+
+            </div>
+            `);
+
+            // Attach data
+            $row.data("id", item.id);
+            $row.data("qty", item.quantity);
+
+            $container.append($row);
+        });
+
+        $("#cart-total").text(total);
+    }
+
+    // -----------------------------
+    // EVENTS
+    // -----------------------------
+
+    // Increase
+    $(document).on("click", ".qty-plus", function () {
+
+        const $row = $(this).closest(".card");
+        const id = $row.data("id");
+        let qty = $row.data("qty") + 1;
+
+        updateCart(id, qty);
+    });
+
+    // Decrease
+    $(document).on("click", ".qty-minus", function () {
+
+        const $row = $(this).closest(".card");
+        const id = $row.data("id");
+        let qty = $row.data("qty") - 1;
+
+        if (qty < 1) return;
+
+        updateCart(id, qty);
+    });
+
+    // Remove
+    $(document).on("click", ".remove-item", function () {
+
+        const $row = $(this).closest(".card");
+        const id = $row.data("id");
+
+        removeItem(id);
+    });
+
+    // -----------------------------
+    // API CALLS
+    // -----------------------------
+
+    function updateCart(itemId, qty) {
+
+        apiRequest("PATCH", "/cart/item/" + itemId + "/",{
+            quantity: qty
+        }, function () {
+            loadCart(); // reload fresh state
+        });
+    }
+
+    function removeItem(itemId) {
+
+         apiRequest("DELETE", "/cart/item/" + itemId + "/delete/", null, function () {
+        }, function () {
+            loadCart();
+        });
+    }
+
+    // INIT
+    loadCart();
+
+});
+</script>
+
+{% endblock %}

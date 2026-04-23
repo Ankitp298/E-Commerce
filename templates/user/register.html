@@ -1,0 +1,173 @@
+{% extends "base/base.html" %}
+
+{% block content %}
+
+<div class="row justify-content-center">
+    <div class="col-md-4">
+
+        <h3 class="mb-4">Create Account</h3>
+
+        <div id="register-error" class="alert alert-danger d-none" role="alert"></div>
+        <div id="register-success" class="alert alert-success d-none" role="alert"></div>
+
+        <div class="mb-3">
+            <label for="email" class="form-label">Email address</label>
+            <input type="email" id="email" class="form-control" placeholder="you@example.com" autocomplete="email">
+            <div class="invalid-feedback" id="email-error">Please enter a valid email address.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="password" class="form-label">Password</label>
+            <input type="password" id="password" class="form-control" placeholder="At least 8 characters" autocomplete="new-password">
+            <div class="invalid-feedback" id="password-error">Password must be at least 8 characters.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="password2" class="form-label">Confirm Password</label>
+            <input type="password" id="password2" class="form-control" placeholder="Repeat your password" autocomplete="new-password">
+            <div class="invalid-feedback" id="password2-error">Passwords do not match.</div>
+        </div>
+
+        <button id="register-btn" class="btn btn-success w-100">Create Account</button>
+
+        <p class="mt-3 text-center">
+            Already have an account? <a href="/login/">Login</a>
+        </p>
+
+    </div>
+</div>
+
+<script>
+$(document).ready(function () {
+
+    // If already logged in, redirect away
+    if (getToken()) {
+        window.location.href = "/";
+        return;
+    }
+
+    function showError(message) {
+        $("#register-error").text(message).removeClass("d-none");
+        $("#register-success").addClass("d-none");
+    }
+
+    function showSuccess(message) {
+        $("#register-success").text(message).removeClass("d-none");
+        $("#register-error").addClass("d-none");
+    }
+
+    function hideMessages() {
+        $("#register-error, #register-success").addClass("d-none");
+    }
+
+    function setFieldError($input, errorId, message) {
+        $input.addClass("is-invalid").removeClass("is-valid");
+        if (message) $("#" + errorId).text(message);
+    }
+
+    function clearFieldError($input) {
+        $input.removeClass("is-invalid").addClass("is-valid");
+    }
+
+    function setLoading(isLoading) {
+        const $btn = $("#register-btn");
+        if (isLoading) {
+            $btn.prop("disabled", true).html(
+                '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Creating account…'
+            );
+        } else {
+            $btn.prop("disabled", false).text("Create Account");
+        }
+    }
+
+    function validateForm() {
+        let valid = true;
+        const email     = $("#email").val().trim();
+        const password  = $("#password").val();
+        const password2 = $("#password2").val();
+
+        // Email
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setFieldError($("#email"), "email-error", "Please enter a valid email address.");
+            valid = false;
+        } else {
+            clearFieldError($("#email"));
+        }
+
+        // Password length
+        if (!password || password.length < 8) {
+            setFieldError($("#password"), "password-error", "Password must be at least 8 characters.");
+            valid = false;
+        } else {
+            clearFieldError($("#password"));
+        }
+
+        // Confirm match
+        if (!password2 || password !== password2) {
+            setFieldError($("#password2"), "password2-error", "Passwords do not match.");
+            valid = false;
+        } else {
+            clearFieldError($("#password2"));
+        }
+
+        return valid;
+    }
+
+    // DRF can return field errors as { email: ["msg"], password: ["msg"] }
+    // or a single { detail: "msg" } — parse both into a human-readable string
+    function parseApiErrors(responseJSON) {
+        if (!responseJSON) return "Registration failed. Please try again.";
+
+        if (responseJSON.detail) return responseJSON.detail;
+
+        const messages = [];
+        Object.entries(responseJSON).forEach(function ([field, errors]) {
+            const label = field.charAt(0).toUpperCase() + field.slice(1).replace(/_/g, " ");
+            const errList = Array.isArray(errors) ? errors : [errors];
+            errList.forEach(function (msg) {
+                messages.push(label + ": " + msg);
+            });
+        });
+        return messages.join("\n") || "Registration failed.";
+    }
+
+    function doRegister() {
+        hideMessages();
+
+        if (!validateForm()) return;
+
+        setLoading(true);
+
+        apiPost("/auth/register/", {
+            email:     $("#email").val().trim(),
+            password:  $("#password").val(),
+            password2: $("#password2").val(),
+        },
+        function () {
+            setLoading(false);
+            showSuccess("Account created! Please check your email to verify your account.");
+            $("#register-btn").prop("disabled", true);  // prevent re-submit
+        },
+        function (err) {
+            setLoading(false);
+            showError(parseApiErrors(err.responseJSON));
+        });
+    }
+
+    $("#register-btn").on("click", doRegister);
+
+    // Allow Enter key
+    $("#email, #password, #password2").on("keydown", function (e) {
+        if (e.key === "Enter") doRegister();
+    });
+
+    // Clear validation on edit
+    $("#email, #password, #password2").on("input", function () {
+        $(this).removeClass("is-invalid is-valid");
+        hideMessages();
+    });
+
+});
+</script>
+
+{% endblock %}

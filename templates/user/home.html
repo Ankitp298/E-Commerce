@@ -1,0 +1,295 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block content %}
+
+<h2 class="mb-4">Products</h2>
+
+<div class="row">
+
+    <!-- SIDEBAR -->
+    <div class="col-md-3">
+        <div class="sidebar">
+
+            <h5>Categories</h5>
+            <ul id="category-list" class="list-group mb-4">
+                <li class="list-group-item text-muted">Loading…</li>
+            </ul>
+
+            <h5>Filters</h5>
+            <input type="number" id="min-price" class="form-control mb-2" placeholder="Min Price" min="0">
+            <input type="number" id="max-price" class="form-control mb-2" placeholder="Max Price" min="0">
+
+            <select id="sort-by" class="form-select mb-2">
+                <option value="">Sort</option>
+                <option value="price">Price Low → High</option>
+                <option value="-price">Price High → Low</option>
+                <option value="-created_at">Newest</option>
+                <option value="rating">Top Rated</option>
+            </select>
+
+            <button id="filter-btn" class="btn btn-dark w-100">Apply</button>
+            <button id="clear-btn" class="btn btn-outline-secondary w-100 mt-2">Clear Filters</button>
+
+        </div>
+    </div>
+
+    <!-- PRODUCTS -->
+    <div class="col-md-9">
+
+        <input type="text" id="search-input"
+               class="form-control mb-3"
+               placeholder="Search products…"
+               autocomplete="off">
+
+        <div id="loader" class="text-center py-4" style="display:none;">
+            <div class="spinner-border text-dark" role="status">
+                <span class="visually-hidden">Loading…</span>
+            </div>
+        </div>
+
+        <div class="row" id="products-container"></div>
+
+        <!-- PAGINATION -->
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <button id="prev-btn" class="btn btn-outline-dark" disabled>← Previous</button>
+            <span id="page-info" class="text-muted small"></span>
+            <button id="next-btn" class="btn btn-outline-dark" disabled>Next →</button>
+        </div>
+
+    </div>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let nextUrl  = null;
+let prevUrl  = null;
+let activeCategoryId = null;
+let searchDebounceTimer = null;
+
+// ---------------------------------------------------------------------------
+// Build query string safely from an object — avoids manual & / ? mistakes
+// ---------------------------------------------------------------------------
+function buildQuery(params) {
+    const qs = Object.entries(params)
+        .filter(([, v]) => v !== "" && v !== null && v !== undefined)
+        .map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v))
+        .join("&");
+    return qs ? "?" + qs : "";
+}
+
+// ---------------------------------------------------------------------------
+// Current filter state → query string
+// ---------------------------------------------------------------------------
+function getCurrentQuery() {
+    return buildQuery({
+        search:   $("#search-input").val().trim(),
+        min_price: $("#min-price").val().trim(),
+        max_price: $("#max-price").val().trim(),
+        ordering:  $("#sort-by").val(),
+        category:  activeCategoryId || "",
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Load products
+// Accepts either a full URL (pagination) or builds from current filters.
+// DRF returns absolute next/prev URLs — strip the origin so apiGet doesn't
+// double-prefix with /api.
+// ---------------------------------------------------------------------------
+function loadProducts(rawUrl) {
+    let url;
+
+    if (rawUrl && rawUrl.startsWith("http")) {
+        // DRF absolute URL → extract just the path+query after the API base
+        const parsed = new URL(rawUrl);
+        url = parsed.pathname.replace(/^\/api/, "") + parsed.search;
+    } else if (rawUrl) {
+        url = rawUrl;
+    } else {
+        url = "/products/" + getCurrentQuery();
+    }
+
+    $("#loader").show();
+    $("#products-container").empty();
+    setPaginationState(null, null);
+
+    apiGet(url, function (response) {
+        $("#loader").hide();
+
+        const products = response.results || response;
+        nextUrl = response.next  || null;
+        prevUrl = response.previous || null;
+
+        setPaginationState(prevUrl, nextUrl);
+        renderProducts(products);
+
+    }, function () {
+        $("#loader").hide();
+        $("#products-container").html(
+            '<div class="col-12"><div class="alert alert-danger">Failed to load products. Please try again.</div></div>'
+        );
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Render — XSS-safe via .text() for user-controlled data
+// ---------------------------------------------------------------------------
+function renderProducts(products) {
+    const $container = $("#products-container");
+
+    if (!products || !products.length) {
+        $container.html('<div class="col-12"><p class="text-muted">No products found.</p></div>');
+        return;
+    }
+
+    $container.empty();
+
+    products.forEach(function (product) {
+        const $col  = $('<div class="col-lg-4 col-md-6 mb-4">');
+        const $card = $('<div class="card product-card h-100">');
+
+        const $img  = $("<img>").addClass("card-img-top").attr({
+            src: product.image || "{% static 'images/default.png' %}",
+            alt: product.name,
+            loading: "lazy",
+        }).css({ height: "200px", objectFit: "cover" });
+
+        const $body  = $('<div class="card-body d-flex flex-column">');
+        const $name  = $("<h6>").addClass("card-title").text(product.name);       // .text() = XSS safe
+        const $price = $("<p>").addClass("text-danger fw-bold").text("₹" + product.price);
+        const $link  = $("<a>")
+            .addClass("btn btn-primary btn-sm mt-auto")
+            .attr("href", "/products/" + product.slug + "/")
+            .text("View Details");
+
+        $body.append($name, $price, $link);
+        $card.append($img, $body);
+        $col.append($card);
+        $container.append($col);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Pagination button state
+// ---------------------------------------------------------------------------
+function setPaginationState(prev, next) {
+    $("#prev-btn").prop("disabled", !prev);
+    $("#next-btn").prop("disabled", !next);
+}
+
+// ---------------------------------------------------------------------------
+// Categories — handles both paginated { results: [] } and plain array
+// ---------------------------------------------------------------------------
+function buildCategoryTree(categories) {
+    const map   = {};
+    const roots = [];
+
+    categories.forEach(function (cat) {
+        map[cat.id] = Object.assign({}, cat, { children: [] });
+    });
+    categories.forEach(function (cat) {
+        if (cat.parent && map[cat.parent]) {
+            map[cat.parent].children.push(map[cat.id]);
+        } else {
+            roots.push(map[cat.id]);
+        }
+    });
+    return roots;
+}
+
+function renderCategoryTree(categories, level) {
+    level = level || 0;
+    const $frag = $(document.createDocumentFragment());
+
+    categories.forEach(function (cat) {
+        const $li = $("<li>")
+            .addClass("list-group-item category-item")
+            .css("padding-left", 15 + level * 15 + "px")
+            .attr("data-id", cat.id)
+            .text(cat.name);   // .text() = XSS safe
+        $frag.append($li);
+
+        if (cat.children.length) {
+            $frag.append(renderCategoryTree(cat.children, level + 1));
+        }
+    });
+    return $frag;
+}
+
+function loadCategories() {
+    apiGet("/categories/", function (data) {
+        const list = data.results || data;  // handle paginated or plain array
+        const tree = buildCategoryTree(list);
+        const $ul  = $("#category-list").empty();
+
+        // "All" option
+        $("<li>").addClass("list-group-item category-item fw-bold")
+            .attr("data-id", "")
+            .text("All Products")
+            .appendTo($ul);
+
+        $ul.append(renderCategoryTree(tree));
+
+    }, function () {
+        $("#category-list").html('<li class="list-group-item text-danger">Failed to load categories.</li>');
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+$(document).ready(function () {
+
+    loadProducts();
+    loadCategories();
+
+    // Filter button
+    $("#filter-btn").on("click", function () {
+        {% comment %} activeCategoryId = null;
+        $(".category-item").removeClass("active"); {% endcomment %}
+        loadProducts();
+    });
+
+    // Clear filters
+    $("#clear-btn").on("click", function () {
+        $("#search-input").val("");
+        $("#min-price").val("");
+        $("#max-price").val("");
+        $("#sort-by").val("");
+        activeCategoryId = null;
+        $(".category-item").removeClass("active");
+        loadProducts();
+    });
+
+    // Search — debounced 400 ms so it doesn't fire on every keystroke
+    $("#search-input").on("input", function () {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(function () {
+            {% comment %} activeCategoryId = null;
+            $(".category-item").removeClass("active"); {% endcomment %}
+            loadProducts();
+        }, 400);
+    });
+
+    // Category click
+    $(document).on("click", ".category-item", function () {
+        $(".category-item").removeClass("active");
+        $(this).addClass("active");
+        activeCategoryId = $(this).data("id") || null;
+        loadProducts();
+    });
+
+    // Pagination
+    $("#next-btn").on("click", function () {
+        if (nextUrl) loadProducts(nextUrl);
+    });
+    $("#prev-btn").on("click", function () {
+        if (prevUrl) loadProducts(prevUrl);
+    });
+});
+</script>
+
+{% endblock %}

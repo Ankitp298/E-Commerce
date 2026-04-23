@@ -10,6 +10,9 @@ class Cart(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def total(self):
+        return sum(item.subtotal() for item in self.items.all())
+
     def __str__(self):
         return f"Cart - {self.user}"
     
@@ -21,6 +24,9 @@ class CartItem(models.Model):
 
     class Meta:
         unique_together = ('cart','product')
+
+    def subtotal(self):
+        return self.product.price * self.quantity
 
     def __str__(self):
         return f"{self.product.name} ({self.quantity})"

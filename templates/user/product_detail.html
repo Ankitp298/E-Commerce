@@ -1,0 +1,151 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block content %}
+
+<!-- Loading skeleton -->
+<div id="detail-loader" class="text-center py-5">
+    <div class="spinner-border text-dark" role="status">
+        <span class="visually-hidden">Loading…</span>
+    </div>
+</div>
+
+<!-- Error state -->
+<div id="detail-error" class="alert alert-danger d-none" role="alert">
+    Product not found or failed to load. <a href="/">Back to shop</a>
+</div>
+
+<!-- Product detail — hidden until data loads -->
+<div id="product-detail" class="row d-none">
+
+    <div class="col-md-6 mb-4">
+        <img id="product-image"
+             class="img-fluid rounded shadow-sm"
+             alt=""
+             style="width:100%; max-height:450px; object-fit:cover;">
+    </div>
+
+    <div class="col-md-6">
+
+        <h2 id="product-name"></h2>
+        <h4 class="text-success mb-3" id="product-price"></h4>
+        <p id="product-description" class="text-muted"></p>
+
+        <div id="cart-feedback" class="alert d-none mb-3" role="alert"></div>
+
+        <div class="d-flex gap-2">
+            <input type="number" id="qty-input"
+                   class="form-control" style="width:90px;"
+                   value="1" min="1" max="99">
+
+            <button id="add-to-cart" class="btn btn-success flex-grow-1">
+                Add to Cart
+            </button>
+        </div>
+
+        <a href="/" class="btn btn-link px-0 mt-3">← Back to products</a>
+
+    </div>
+
+</div>
+
+<script>
+$(document).ready(function () {
+
+    // -----------------------------------------------------------------------
+    // Derive slug robustly from the last non-empty path segment
+    // /products/my-product/ → "my-product"
+    // -----------------------------------------------------------------------
+    const pathParts = window.location.pathname.split("/").filter(Boolean);
+    const slug = pathParts[pathParts.length - 1];
+
+    if (!slug) {
+        $("#detail-loader").hide();
+        $("#detail-error").removeClass("d-none");
+        return;
+    }
+
+    // -----------------------------------------------------------------------
+    // Load product
+    // -----------------------------------------------------------------------
+    apiGet("/products/" + slug + "/",
+        function (product) {
+            $("#detail-loader").hide();
+
+            // Populate — use .text() for any user-controlled strings (XSS safe)
+            $("#product-name").text(product.name);
+            $("#product-price").text("₹" + product.price);
+            $("#product-description").text(product.description || "");
+            $("#product-image")
+                .attr("src", product.image || "{% static 'images/default.png' %}")
+                .attr("alt", product.name);
+
+            $("#product-detail").removeClass("d-none");
+            // store product id for cart
+            $("#add-to-cart").data("product-id", product.id);
+        },
+        function () {
+            $("#detail-loader").hide();
+            $("#detail-error").removeClass("d-none");
+        }
+    );
+
+    // -----------------------------------------------------------------------
+    // Add to cart
+    // -----------------------------------------------------------------------
+    function showCartFeedback(type, message) {
+        $("#cart-feedback")
+            .removeClass("d-none alert-success alert-danger")
+            .addClass("alert-" + type)
+            .text(message);
+    }
+
+    $("#add-to-cart").on("click", function () {
+
+        // Guard — redirect to login if not authenticated
+        if (!getToken()) {
+            window.location.href = "/login/?next=" + encodeURIComponent(window.location.pathname);
+            return;
+        }
+
+        const qty = parseInt($("#qty-input").val(), 10);
+        if (!qty || qty < 1) {
+            showCartFeedback("danger", "Please enter a valid quantity.");
+            return;
+        }
+
+        const $btn = $(this);
+        $btn.prop("disabled", true).html(
+            '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Adding…'
+        );
+
+        const productId = $(this).data("product-id");
+
+        apiPost("/cart/add/", { product_id: productId, quantity: qty },
+            function () {
+                $btn.prop("disabled", false).text("Add to Cart");
+                showCartFeedback("success", "Added to cart!");
+                showToast("Added to cart");
+            },
+            function (err) {
+                $btn.prop("disabled", false).text("Add to Cart");
+                const msg = err.responseJSON?.detail || "Failed to add to cart. Please try again.";
+                showCartFeedback("danger", msg);
+            }
+        );
+    });
+
+    function showToast(message) {
+    const toast = $("<div>")
+        .addClass("toast align-items-center text-bg-success border-0 show position-fixed bottom-0 end-0 p-3 m-3")
+        .text(message);
+
+    $("body").append(toast);
+
+    setTimeout(() => toast.remove(), 2000);
+}
+
+});
+</script>
+
+{% endblock %}

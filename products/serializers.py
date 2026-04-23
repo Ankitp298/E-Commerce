@@ -8,8 +8,17 @@ class CategorySerializer(serializers.ModelSerializer):
 
 class ProductSerializer(serializers.ModelSerializer):
 
-    cetegory = CategorySerializer(read_only = True)
+    category = CategorySerializer(read_only = True)
+
+    average_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = "__all__"
+
+    def get_average_rating(self ,obj ):
+        return obj.average_rating()
+    
+    def get_review_count(self , obj):
+        return obj.review_count()
